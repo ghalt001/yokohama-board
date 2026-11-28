@@ -128,8 +128,9 @@ def event_card(e) -> str:
         f'<div class="title">{title}</div>'
         f'<div class="sub">{" / ".join(bits)}</div>'
         + (f'<div class="note">{esc(note.strip())}</div>' if note.strip() else "")
+        + "</div>"
         + editor
-        + "</div></li>"
+        + "</li>"
     )
 
 
@@ -210,7 +211,7 @@ h1{font-size:1.35rem;margin:.2em 0}h2{font-size:1.15rem;margin:1.6em 0 .4em;bord
 h3{font-size:.95rem;color:var(--mut);margin:1.2em 0 .4em}
 .meta{color:var(--mut);font-size:.85rem;margin:0}
 ul{list-style:none;margin:0;padding:0}a{color:var(--acc)}
-.cards .card{display:flex;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:8px}
+.cards .card{display:flex;flex-wrap:wrap;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:8px}
 .time{min-width:64px;font-weight:700;font-size:1.1rem;font-variant-numeric:tabular-nums}
 .body{flex:1;min-width:0}.venue{display:inline-block;font-size:.75rem;background:var(--line);border-radius:4px;padding:0 6px;margin-right:4px}
 .title{font-weight:600;word-break:break-word}.sub{color:var(--mut);font-size:.85rem}.sub b{color:var(--fg)}.note{font-size:.8rem;color:var(--mut)}
@@ -222,13 +223,15 @@ ul{list-style:none;margin:0;padding:0}a{color:var(--acc)}
 .chip.ok{border-color:var(--ok)}.chip.warn{border-color:var(--warn);color:var(--warn)}.chip.bad{border-color:var(--bad);color:var(--bad)}.chip.none{color:var(--mut)}
 .alert{background:var(--card);border-left:4px solid var(--bad);padding:8px 12px;border-radius:6px;font-size:.85rem;margin:12px 0}
 details{margin-top:1.5em}summary{cursor:pointer;font-weight:700;font-size:1.05rem}
-button.time{font:inherit;font-weight:700;font-size:1.1rem;color:var(--acc);background:none;border:1px dashed var(--acc);border-radius:8px;padding:2px 6px;min-width:64px;height:fit-content;cursor:pointer}
+button.time{font:inherit;font-weight:700;font-size:1.1rem;color:var(--acc);background:none;border:2px dashed var(--acc);border-radius:10px;padding:8px 8px;min-width:76px;min-height:48px;height:fit-content;cursor:pointer}
 .card.manual button.time{border-style:solid;background:var(--line);color:var(--fg)}
-.editor{margin-top:8px;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
-.editor label{margin-right:10px;font-size:.9rem}.editor input{font:inherit;padding:2px 4px;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:6px}
-.editor .btns{margin-top:8px;display:flex;gap:8px}.editor button{font:inherit;padding:4px 12px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--fg);cursor:pointer}
-.editor button[data-act=apply]{background:var(--acc);color:#fff;border-color:var(--acc)}
-.hint{font-size:.75rem;color:var(--mut);margin-top:6px}.tag{font-size:.7rem;color:var(--warn);margin-left:6px}
+.editor{flex:0 0 100%;margin-top:2px;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+.editor label{display:block;margin:0 0 12px;font-size:1rem;font-weight:600}
+.editor input{display:block;width:100%;margin-top:4px;min-height:52px;font:inherit;font-size:1.25rem;padding:8px 12px;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:10px}
+.editor .btns{display:flex;gap:10px;margin-top:4px}
+.editor button{flex:1;min-height:52px;font:inherit;font-size:1.05rem;font-weight:600;white-space:nowrap;padding:8px 6px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--fg);cursor:pointer}
+.editor button[data-act=apply]{flex:1.4;background:var(--acc);color:#fff;border-color:var(--acc)}
+.hint{font-size:.8rem;color:var(--mut);margin-top:10px}.tag{font-size:.7rem;color:var(--warn);margin-left:6px}
 [hidden]{display:none!important}
 footer{margin-top:2em;color:var(--mut);font-size:.8rem}footer li{margin:2px 0}
 """

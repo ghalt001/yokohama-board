@@ -2,9 +2,9 @@ name: daily-board
 
 on:
   schedule:
-    # GitHubの定期実行は日本時間 4:00 と 5:30 頃(UTC 19:00 / 20:30)。混雑時は数十分遅れることがあります
-    - cron: "0 19 * * *"
-    - cron: "30 20 * * *"
+    # GitHubの定期実行は日本時間 3:07 と 4:47 頃(UTC 18:07 / 19:47)。毎時0分は混むので外してあり、混雑時は遅れることがあります
+    - cron: "7 18 * * *"
+    - cron: "47 19 * * *"
   workflow_dispatch: # 手動実行ボタン用
     inputs:
       date:

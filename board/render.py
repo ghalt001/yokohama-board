@@ -311,7 +311,7 @@ secs.forEach(function(sec){
       });
       if(changed){save(store);render();}
       return Promise.all(jobs);
-    }).then(function(){status('同期: OK');},function(){status('同期: できませんでした(この端末には保存済み)');});
+    }).then(function(){status('同期: OK');},function(e){status('同期: できませんでした('+((e&&e.message)||'通信エラー')+'。この端末には保存済み)');});
   }
   sec.addEventListener('click',function(ev){
     var t=ev.target.closest('[data-act]');if(!t)return;
@@ -327,7 +327,7 @@ secs.forEach(function(sec){
       store[day]=store[day]||{};
       store[day][id]={s:s,e:e,t:Date.now()};  /* 空も記録(クリアも他の端末へ伝えるため) */
       save(store);ed.hidden=true;render();
-      if(CFG)api('PUT',day,{id:id,s:s,e:e,t:store[day][id].t}).then(function(){status('同期: OK');},function(){status('同期: できませんでした(この端末には保存済み)');});
+      if(CFG)api('PUT',day,{id:id,s:s,e:e,t:store[day][id].t}).then(function(){status('同期: OK');},function(e){status('同期: できませんでした('+((e&&e.message)||'通信エラー')+'。この端末には保存済み)');});
     }
   });
   render();
@@ -344,7 +344,7 @@ SHOW_CHIPS = False      # 施設ごとの件数・公式リンクの一覧(下�
 SHOW_TOMORROW = False   # 「明日」の折りたたみ表示
 
 
-def render(results, now: datetime, targets: list[date], sync: dict | None = None) -> str:
+def render(results, now: datetime, targets: list[date], sync: dict | None = None, sync_problem: str | None = None) -> str:
     today = targets[0]
     problems = []
     for r in results:
@@ -353,6 +353,8 @@ def render(results, now: datetime, targets: list[date], sync: dict | None = None
         for w in r.warnings:
             problems.append(f"{r.name}: {w}")
 
+    if sync_problem:
+        problems.append(sync_problem)
     parts = [
         "<!doctype html><html lang='ja'><head><meta charset='utf-8'>",
         "<meta name='viewport' content='width=device-width,initial-scale=1'>",

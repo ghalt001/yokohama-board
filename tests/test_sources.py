@@ -418,6 +418,24 @@ def test_end_estimate_is_two_hours_and_ship_order():
     assert "入港" in ends and "17:00" not in ends  # 出港は目安一覧に入れない
 
 
+def test_sync_config():
+    from board.main import _sync_config
+
+    def with_env(url, token):
+        os.environ["SYNC_URL"], os.environ["SYNC_TOKEN"] = url, token
+        try:
+            return _sync_config()
+        finally:
+            os.environ.pop("SYNC_URL"), os.environ.pop("SYNC_TOKEN")
+
+    assert with_env("", "") == (None, None)
+    cfg, prob = with_env(" https://a.b.workers.dev/times/ ", "x" * 32)
+    assert cfg == {"url": "https://a.b.workers.dev", "token": "x" * 32} and not prob
+    for url, tok in (("a.b.workers.dev", "x" * 32), ("https://a.b.workers.dev", "short"), ("", "x" * 32)):
+        cfg, prob = with_env(url, tok)
+        assert cfg is None and prob, (url, tok)
+
+
 def test_dedupe():
     assert dedupe_repeat("A A B") == "A B"
     assert dedupe_repeat("来栖りん 来栖りん 来栖りん ワン") == "来栖りん ワン"

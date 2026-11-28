@@ -32,9 +32,17 @@ SOURCES = [
 
 
 def _sync_config():
-    """端末間同期の保存先(Cloudflare)。未設定なら None(その場合は端末内の保存のみ)。"""
+    """端末間同期の保存先(Cloudflare)。戻り値: (設定 or None, 問題の説明 or None)。
+    どちらも未設定なら (None, None)。片方だけ・形式不正なら画面に警告を出す(黙って無効にしない)。"""
     url, token = os.environ.get("SYNC_URL", "").strip(), os.environ.get("SYNC_TOKEN", "").strip()
-    return {"url": url, "token": token} if url.startswith("https://") and len(token) >= 32 else None
+    if not url and not token:
+        return None, None
+    url = url.rstrip("/")
+    if url.endswith("/times"):
+        url = url[: -len("/times")]
+    if not url.startswith("https://") or len(token) < 32:
+        return None, "端末間同期の設定が正しくありません(SYNC_URL は https:// で始まるURL、SYNC_TOKEN は32文字以上)。同期なしで表示しています"
+    return {"url": url, "token": token}, None
 
 
 def run(out_dir: str, raw_dir: str | None, fetcher=None, now: datetime | None = None) -> list[Result]:
@@ -53,9 +61,11 @@ def run(out_dir: str, raw_dir: str | None, fetcher=None, now: datetime | None = 
             print(f"[OK] {name}: events={len(res.events)} ships={len(res.ships)} warn={len(res.warnings)}")
         results.append(res)
 
+    sync, sync_problem = _sync_config()
+    print("[OK] 端末間同期: " + ("有効" if sync else (sync_problem or "未設定(端末内の保存のみ)")))
     os.makedirs(out_dir, exist_ok=True)
     with open(os.path.join(out_dir, "index.html"), "w", encoding="utf-8") as f:
-        f.write(render(results, now, ctx.targets, sync=_sync_config()))
+        f.write(render(results, now, ctx.targets, sync=sync, sync_problem=sync_problem))
     with open(os.path.join(out_dir, "data.json"), "w", encoding="utf-8") as f:
         json.dump([asdict(r) for r in results], f, ensure_ascii=False, indent=1, default=str)
     return results

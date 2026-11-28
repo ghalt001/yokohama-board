@@ -81,7 +81,12 @@ def ships_on(results, day):
     return out
 
 
+def event_id(e) -> str:
+    return f"{e.venue}|{e.title}"
+
+
 def event_card(e) -> str:
+    tbd = not (e.start or e.open)  # 時刻がまったく分からないものは、手入力できるようにする
     main = e.start or e.open or "終日/未定"
     end, est = est_end(e)
     bits = []
@@ -97,14 +102,33 @@ def event_card(e) -> str:
     title = esc(e.title)
     if e.url:
         title = f'<a href="{esc(e.url)}" target="_blank" rel="noopener">{title}</a>'
+    key = e.start or e.open or "99:99"
+    if tbd:
+        time_html = f'<button type="button" class="time tbd" data-act="edit" title="タップして開始・終了時刻を入力">{esc(main)}</button>'
+        editor = (
+            '<div class="editor" hidden>'
+            '<label>開始 <input type="time" class="in-s"></label> '
+            '<label>終了 <input type="time" class="in-e"></label>'
+            '<div class="btns"><button type="button" data-act="apply">反映</button>'
+            '<button type="button" data-act="clear">クリア</button>'
+            '<button type="button" data-act="close">閉じる</button></div>'
+            '<div class="hint">この日だけ有効・この端末だけに保存。開始のみなら終了は目安(開演+2時間)で計算します。</div></div>'
+        )
+    else:
+        time_html = f'<div class="time">{esc(main)}</div>'
+        editor = ""
+    attrs = f' data-key="{key}" data-venue="{esc(e.venue)}"'
+    if tbd:
+        attrs += f' data-id="{esc(event_id(e))}" data-tbd="1"'
     return (
-        '<li class="card">'
-        f'<div class="time">{esc(main)}</div>'
+        f'<li class="card"{attrs}>'
+        f"{time_html}"
         '<div class="body">'
         f'<span class="venue">{esc(e.venue)}</span>'
         f'<div class="title">{title}</div>'
         f'<div class="sub">{" / ".join(bits)}</div>'
         + (f'<div class="note">{esc(note.strip())}</div>' if note.strip() else "")
+        + editor
         + "</div></li>"
     )
 
@@ -117,20 +141,21 @@ def _ship_row(s, d) -> str:
 def day_section(results, day) -> str:
     evs = events_on(results, day)
     ships = ships_on(results, day)
-    out = []
+    out = [f"<section class='day' data-day='{day.isoformat()}'>"]
 
     # 終演・入港の時刻の近い順(タクシー需要の目安。入港時刻=人が動き出す時刻として並べる)
     ends = []
     for e in evs:
         end, est = est_end(e)
         if end and e.start:
-            ends.append((end, f"<li><b>{end}</b>{'<small>推定</small>' if est else ''} {esc(e.venue)} — {esc(e.title)}</li>"))
+            ends.append((end, f"<li data-t=\"{end}\"><b>{end}</b>{'<small>推定</small>' if est else ''} {esc(e.venue)} — {esc(e.title)}</li>"))
     for s, _ in ships:
         if s.arrive_day == day and s.arrive_time:
-            ends.append((s.arrive_time, f"<li class='shiprow'><b>{s.arrive_time}</b><small>入港</small> 🚢 {esc(s.berth)} — {esc(s.name)}</li>"))
+            ends.append((s.arrive_time, f"<li class='shiprow' data-t=\"{s.arrive_time}\"><b>{s.arrive_time}</b><small>入港</small> 🚢 {esc(s.berth)} — {esc(s.name)}</li>"))
     ends.sort(key=lambda x: x[0])
-    if ends:
-        out.append("<h3>終演・入港の目安(早い順)</h3><ul class='ends'>" + "".join(x[1] for x in ends) + "</ul>")
+    # 手入力の時刻を差し込めるよう、空でも枠は出しておく(空なら非表示)
+    hid = "" if ends else " hidden"
+    out.append(f"<div class='endsbox'{hid}><h3>終演・入港の目安(早い順)</h3><ul class='ends'>" + "".join(x[1] for x in ends) + "</ul></div>")
 
     # 客船(目安一覧の下、イベントの上)
     out.append("<h3>客船</h3>")
@@ -144,6 +169,7 @@ def day_section(results, day) -> str:
         out.append("<ul class='cards'>" + "".join(event_card(e) for e in evs) + "</ul>")
     else:
         out.append("<p class='empty'>取得できたイベントはありません</p>")
+    out.append("</section>")
     return "".join(out)
 
 
@@ -196,7 +222,89 @@ ul{list-style:none;margin:0;padding:0}a{color:var(--acc)}
 .chip.ok{border-color:var(--ok)}.chip.warn{border-color:var(--warn);color:var(--warn)}.chip.bad{border-color:var(--bad);color:var(--bad)}.chip.none{color:var(--mut)}
 .alert{background:var(--card);border-left:4px solid var(--bad);padding:8px 12px;border-radius:6px;font-size:.85rem;margin:12px 0}
 details{margin-top:1.5em}summary{cursor:pointer;font-weight:700;font-size:1.05rem}
+button.time{font:inherit;font-weight:700;font-size:1.1rem;color:var(--acc);background:none;border:1px dashed var(--acc);border-radius:8px;padding:2px 6px;min-width:64px;height:fit-content;cursor:pointer}
+.card.manual button.time{border-style:solid;background:var(--line);color:var(--fg)}
+.editor{margin-top:8px;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+.editor label{margin-right:10px;font-size:.9rem}.editor input{font:inherit;padding:2px 4px;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:6px}
+.editor .btns{margin-top:8px;display:flex;gap:8px}.editor button{font:inherit;padding:4px 12px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--fg);cursor:pointer}
+.editor button[data-act=apply]{background:var(--acc);color:#fff;border-color:var(--acc)}
+.hint{font-size:.75rem;color:var(--mut);margin-top:6px}.tag{font-size:.7rem;color:var(--warn);margin-left:6px}
+[hidden]{display:none!important}
 footer{margin-top:2em;color:var(--mut);font-size:.8rem}footer li{margin:2px 0}
+"""
+
+
+JS = """
+(function(){
+var KEY='board_times';
+function load(){try{return JSON.parse(localStorage.getItem(KEY)||'{}')||{};}catch(e){return {};}}
+function save(o){try{localStorage.setItem(KEY,JSON.stringify(o));}catch(e){}}
+function mins(t){var a=t.split(':');return (+a[0])*60+(+a[1]);}
+function hhmm(m){m=((m%1440)+1440)%1440;return ('0'+Math.floor(m/60)).slice(-2)+':'+('0'+(m%60)).slice(-2);}
+var secs=[].slice.call(document.querySelectorAll('section.day'));
+var days={};secs.forEach(function(s){days[s.getAttribute('data-day')]=1;});
+var store=load(),clean={};
+Object.keys(store).forEach(function(d){if(days[d])clean[d]=store[d];});  /* 他の日の入力は破棄(その日限り) */
+store=clean;save(store);
+secs.forEach(function(sec){
+  var day=sec.getAttribute('data-day');
+  var ul=sec.querySelector('ul.cards');
+  var cards=[].slice.call(sec.querySelectorAll('li.card[data-tbd]'));
+  if(!cards.length)return;
+  var box=sec.querySelector('.endsbox'),ends=box.querySelector('ul.ends');
+  var orig=new Map();
+  cards.forEach(function(c){orig.set(c,{sub:c.querySelector('.sub').innerHTML,label:c.querySelector('button.time').textContent});});
+  function render(){
+    var mine=store[day]||{};
+    [].slice.call(ends.querySelectorAll('li[data-dyn]')).forEach(function(li){li.remove();});
+    cards.forEach(function(c){
+      var id=c.getAttribute('data-id'),v=mine[id]||{},o=orig.get(c);
+      var btn=c.querySelector('button.time'),sub=c.querySelector('.sub'),old=c.querySelector('.tag');
+      if(old)old.remove();
+      var s=v.s||'',e=v.e||'';
+      if(!s&&!e){c.classList.remove('manual');btn.textContent=o.label;sub.innerHTML=o.sub;c.setAttribute('data-key','99:99');return;}
+      c.classList.add('manual');
+      var est=false,end=e;
+      if(s&&!e){end=hhmm(mins(s)+120);est=true;}
+      btn.textContent=s||o.label;
+      sub.innerHTML='';
+      var txt=[];if(s)txt.push('開演 '+s);
+      sub.appendChild(document.createTextNode(txt.join(' / ')+(txt.length?' / ':'')));
+      var b=document.createElement('b');b.textContent='終演'+(est?'目安':'')+' '+end;sub.appendChild(b);
+      var tag=document.createElement('span');tag.className='tag';tag.textContent='手入力';c.querySelector('.venue').after(tag);
+      c.setAttribute('data-key',s||'99:99');
+      var li=document.createElement('li');li.setAttribute('data-dyn','1');li.setAttribute('data-t',end);
+      var bb=document.createElement('b');bb.textContent=end;li.appendChild(bb);
+      if(est){var sm=document.createElement('small');sm.textContent='推定';li.appendChild(sm);}
+      li.appendChild(document.createTextNode(' '+c.getAttribute('data-venue')+' — '+c.querySelector('.title').textContent));
+      var at=null,items=[].slice.call(ends.children);
+      for(var i=0;i<items.length;i++){if(items[i].getAttribute('data-t')>end){at=items[i];break;}}
+      ends.insertBefore(li,at);
+    });
+    box.hidden=!ends.children.length;
+    var all=[].slice.call(ul.children);
+    all.sort(function(a,b){var ka=a.getAttribute('data-key'),kb=b.getAttribute('data-key');if(ka!==kb)return ka<kb?-1:1;var va=a.getAttribute('data-venue'),vb=b.getAttribute('data-venue');return va<vb?-1:va>vb?1:0;});
+    all.forEach(function(c){ul.appendChild(c);});
+  }
+  sec.addEventListener('click',function(ev){
+    var t=ev.target.closest('[data-act]');if(!t)return;
+    var c=t.closest('li.card');if(!c)return;
+    var ed=c.querySelector('.editor'),id=c.getAttribute('data-id'),act=t.getAttribute('data-act');
+    if(act==='edit'){
+      var v=(store[day]||{})[id]||{};
+      c.querySelector('.in-s').value=v.s||'';c.querySelector('.in-e').value=v.e||'';
+      ed.hidden=!ed.hidden;
+    }else if(act==='close'){ed.hidden=true;}
+    else if(act==='clear'||act==='apply'){
+      var s=act==='apply'?c.querySelector('.in-s').value:'',e=act==='apply'?c.querySelector('.in-e').value:'';
+      store[day]=store[day]||{};
+      if(s||e)store[day][id]={s:s,e:e};else delete store[day][id];
+      save(store);ed.hidden=true;render();
+    }
+  });
+  render();
+});
+})();
 """
 
 
@@ -248,5 +356,6 @@ def render(results, now: datetime, targets: list[date]) -> str:
         for n in r.notes:
             parts.append(f" — {esc(n)}")
         parts.append("</li>")
-    parts.append("</ul></footer></main></body></html>")
+    parts.append("</ul></footer></main>")
+    parts.append(f"<script>{JS}</script></body></html>")
     return "".join(parts)

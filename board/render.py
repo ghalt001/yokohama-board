@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import html
+import json
 import re
 from datetime import date, datetime
 
@@ -215,6 +216,7 @@ ul{list-style:none;margin:0;padding:0}a{color:var(--acc)}
 .time{min-width:64px;font-weight:700;font-size:1.1rem;font-variant-numeric:tabular-nums}
 .body{flex:1;min-width:0}.venue{display:inline-block;font-size:.75rem;background:var(--line);border-radius:4px;padding:0 6px;margin-right:4px}
 .title{font-weight:600;word-break:break-word}.sub{color:var(--mut);font-size:.85rem}.sub b{color:var(--fg)}.note{font-size:.8rem;color:var(--mut)}
+.sync{margin-left:8px;font-size:.75rem}
 .rokuyo{font-size:.7em;font-weight:400;color:var(--mut);margin-left:6px}
 .ends li{padding:3px 0;border-bottom:1px dashed var(--line)}.ends small{color:var(--mut);margin:0 4px}
 .ships li{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin-bottom:8px}
@@ -239,16 +241,23 @@ footer{margin-top:2em;color:var(--mut);font-size:.8rem}footer li{margin:2px 0}
 
 JS = """
 (function(){
-var KEY='board_times';
+var KEY='board_times',CFG=window.BOARD_SYNC||null;
 function load(){try{return JSON.parse(localStorage.getItem(KEY)||'{}')||{};}catch(e){return {};}}
 function save(o){try{localStorage.setItem(KEY,JSON.stringify(o));}catch(e){}}
 function mins(t){var a=t.split(':');return (+a[0])*60+(+a[1]);}
 function hhmm(m){m=((m%1440)+1440)%1440;return ('0'+Math.floor(m/60)).slice(-2)+':'+('0'+(m%60)).slice(-2);}
+var stEl=document.getElementById('sync');
+function status(t){if(stEl)stEl.textContent=t;}
+function api(method,day,body){
+  return fetch(CFG.url.replace(/\\/$/,'')+'/times?day='+encodeURIComponent(day),{method:method,headers:{'Authorization':'Bearer '+CFG.token,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined})
+    .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json();});
+}
 var secs=[].slice.call(document.querySelectorAll('section.day'));
 var days={};secs.forEach(function(s){days[s.getAttribute('data-day')]=1;});
 var store=load(),clean={};
 Object.keys(store).forEach(function(d){if(days[d])clean[d]=store[d];});  /* 他の日の入力は破棄(その日限り) */
 store=clean;save(store);
+if(CFG)status('同期: 確認中…');
 secs.forEach(function(sec){
   var day=sec.getAttribute('data-day');
   var ul=sec.querySelector('ul.cards');
@@ -289,6 +298,21 @@ secs.forEach(function(sec){
     all.sort(function(a,b){var ka=a.getAttribute('data-key'),kb=b.getAttribute('data-key');if(ka!==kb)return ka<kb?-1:1;var va=a.getAttribute('data-venue'),vb=b.getAttribute('data-venue');return va<vb?-1:va>vb?1:0;});
     all.forEach(function(c){ul.appendChild(c);});
   }
+  /* 端末間の同期: 新しい更新が勝つ。送れなかった分は次回の同期で再送する */
+  function sync(){
+    if(!CFG)return Promise.resolve();
+    return api('GET',day).then(function(remote){
+      var ri=remote.items||{},mine=store[day]=store[day]||{},changed=false,jobs=[];
+      Object.keys(ri).forEach(function(id){
+        if(!mine[id]||(ri[id].t||0)>(mine[id].t||0)){mine[id]=ri[id];changed=true;}
+      });
+      Object.keys(mine).forEach(function(id){
+        if(!ri[id]||(mine[id].t||0)>(ri[id].t||0))jobs.push(api('PUT',day,{id:id,s:mine[id].s||'',e:mine[id].e||'',t:mine[id].t||0}));
+      });
+      if(changed){save(store);render();}
+      return Promise.all(jobs);
+    }).then(function(){status('同期: OK');},function(){status('同期: できませんでした(この端末には保存済み)');});
+  }
   sec.addEventListener('click',function(ev){
     var t=ev.target.closest('[data-act]');if(!t)return;
     var c=t.closest('li.card');if(!c)return;
@@ -301,12 +325,16 @@ secs.forEach(function(sec){
     else if(act==='clear'||act==='apply'){
       var s=act==='apply'?c.querySelector('.in-s').value:'',e=act==='apply'?c.querySelector('.in-e').value:'';
       store[day]=store[day]||{};
-      if(s||e)store[day][id]={s:s,e:e};else delete store[day][id];
+      store[day][id]={s:s,e:e,t:Date.now()};  /* 空も記録(クリアも他の端末へ伝えるため) */
       save(store);ed.hidden=true;render();
+      if(CFG)api('PUT',day,{id:id,s:s,e:e,t:store[day][id].t}).then(function(){status('同期: OK');},function(){status('同期: できませんでした(この端末には保存済み)');});
     }
   });
   render();
+  sync();
+  document.addEventListener('visibilitychange',function(){if(!document.hidden)sync();});
 });
+if(CFG&&!secs.some(function(s){return s.querySelector('li.card[data-tbd]');}))status('');
 })();
 """
 
@@ -316,7 +344,7 @@ SHOW_CHIPS = False      # 施設ごとの件数・公式リンクの一覧(下�
 SHOW_TOMORROW = False   # 「明日」の折りたたみ表示
 
 
-def render(results, now: datetime, targets: list[date]) -> str:
+def render(results, now: datetime, targets: list[date], sync: dict | None = None) -> str:
     today = targets[0]
     problems = []
     for r in results:
@@ -332,7 +360,7 @@ def render(results, now: datetime, targets: list[date]) -> str:
         "<title>横浜 イベント・入港ボード</title>",
         f"<style>{CSS}</style></head><body><main>",
         f"<h1>横浜 イベント・入港ボード</h1>",
-        f"<p class='meta'>{fmt_day(today)} 版 / 更新 {now:%H:%M} JST(毎朝自動更新)</p>",
+        f"<p class='meta'>{fmt_day(today)} 版 / 更新 {now:%H:%M} JST(毎朝自動更新)<span id='sync' class='sync'></span></p>",
     ]
     if problems:
         parts.append("<div class='alert'><b>取得できなかった/要確認の項目</b><ul>")
@@ -360,5 +388,8 @@ def render(results, now: datetime, targets: list[date]) -> str:
             parts.append(f" — {esc(n)}")
         parts.append("</li>")
     parts.append("</ul></footer></main>")
-    parts.append(f"<script>{JS}</script></body></html>")
+    cfg = ""
+    if sync and sync.get("url") and sync.get("token"):
+        cfg = f"window.BOARD_SYNC={json.dumps({'url': sync['url'], 'token': sync['token']})};".replace("</", "<\\/")
+    parts.append(f"<script>{cfg}{JS}</script></body></html>")
     return "".join(parts)

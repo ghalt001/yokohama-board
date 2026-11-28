@@ -31,6 +31,12 @@ SOURCES = [
 ]
 
 
+def _sync_config():
+    """端末間同期の保存先(Cloudflare)。未設定なら None(その場合は端末内の保存のみ)。"""
+    url, token = os.environ.get("SYNC_URL", "").strip(), os.environ.get("SYNC_TOKEN", "").strip()
+    return {"url": url, "token": token} if url.startswith("https://") and len(token) >= 32 else None
+
+
 def run(out_dir: str, raw_dir: str | None, fetcher=None, now: datetime | None = None) -> list[Result]:
     now = now or datetime.now(JST)
     today = now.date()
@@ -49,7 +55,7 @@ def run(out_dir: str, raw_dir: str | None, fetcher=None, now: datetime | None = 
 
     os.makedirs(out_dir, exist_ok=True)
     with open(os.path.join(out_dir, "index.html"), "w", encoding="utf-8") as f:
-        f.write(render(results, now, ctx.targets))
+        f.write(render(results, now, ctx.targets, sync=_sync_config()))
     with open(os.path.join(out_dir, "data.json"), "w", encoding="utf-8") as f:
         json.dump([asdict(r) for r in results], f, ensure_ascii=False, indent=1, default=str)
     return results

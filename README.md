@@ -7,7 +7,7 @@
 - 毎朝 日本時間 3:07 頃に自動更新(4:47 頃にもう一度)。GitHub側の混雑で遅れることがあり、実際は朝6時台になる日もあります
 - 今日の分が上、明日の分は折りたたみ
 - 「終演の目安(早い順)」で、人が動き出す時間帯が一目で分かる
-- 開始時刻が不明の「終日/未定」は、タップして開始・終了時刻を手入力できます(その日限り・その端末だけに保存。翌日の更新で自動的にリセット)
+- 開始時刻が不明の「終日/未定」は、タップして開始・終了時刻を手入力できます(その日限り。翌日の更新で自動的にリセット。端末間で共有する場合は `worker/README.md` の手順で Cloudflare を設定、未設定なら端末ごとの保存)
 - 取得に失敗した施設は「なし」ではなく **⚠取得失敗** と表示(見落とし防止)
 - **パスコード保護**: ページを開くとパスコード入力画面が出ます。公開されるデータは暗号化されており、
   パスコードを知らない人には中身が読めません(「この端末で記憶する」で2回目以降は入力不要)
@@ -99,6 +99,7 @@ pip install -r requirements.txt
 python tests/test_sources.py        # 解析処理のテスト(ネットワーク不要)
 python tests/test_protect.py        # パスコード保護のテスト
 python tests/test_ui.py             # 手入力パネルのブラウザ動作テスト(要 playwright)
+python tests/test_sync.py           # 端末間同期のテスト(要 playwright と node)
 python -m board.main --out site --raw raw   # 実サイトから取得して site/index.html を生成(保護なし・手元確認用)
 BOARD_PASSCODE='十分長いパスコード' python -m board.main --out site --require-passcode   # 本番と同じ(暗号化)
 ```

@@ -36,6 +36,8 @@ jobs:
         env:
           BOARD_PASSCODE: ${{ secrets.BOARD_PASSCODE }}
           TEST_DATE: ${{ inputs.date }}
+          SYNC_URL: ${{ secrets.SYNC_URL }}
+          SYNC_TOKEN: ${{ secrets.SYNC_TOKEN }}
         run: python -m board.main --out site --raw raw --require-passcode ${TEST_DATE:+--date "$TEST_DATE"}
       - name: 取得した生HTMLを保存(うまく読めないときの調査用)
         if: always()

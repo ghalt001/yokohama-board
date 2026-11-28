@@ -113,7 +113,7 @@ def event_card(e) -> str:
             '<div class="btns"><button type="button" data-act="apply">反映</button>'
             '<button type="button" data-act="clear">クリア</button>'
             '<button type="button" data-act="close">閉じる</button></div>'
-            '<div class="hint">この日だけ有効・この端末だけに保存。開始のみなら終了は目安(開演+2時間)で計算します。</div></div>'
+            '<div class="hint">この日だけ有効<span class="hint-local">・この端末だけに保存</span>。開始のみなら終了は目安(開演+2時間)で計算します。</div></div>'
         )
     else:
         time_html = f'<div class="time">{esc(main)}</div>'
@@ -217,6 +217,7 @@ ul{list-style:none;margin:0;padding:0}a{color:var(--acc)}
 .body{flex:1;min-width:0}.venue{display:inline-block;font-size:.75rem;background:var(--line);border-radius:4px;padding:0 6px;margin-right:4px}
 .title{font-weight:600;word-break:break-word}.sub{color:var(--mut);font-size:.85rem}.sub b{color:var(--fg)}.note{font-size:.8rem;color:var(--mut)}
 .sync{margin-left:8px;font-size:.75rem}
+.synced .hint-local{display:none}
 .rokuyo{font-size:.7em;font-weight:400;color:var(--mut);margin-left:6px}
 .ends li{padding:3px 0;border-bottom:1px dashed var(--line)}.ends small{color:var(--mut);margin:0 4px}
 .ships li{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin-bottom:8px}
@@ -247,7 +248,7 @@ function save(o){try{localStorage.setItem(KEY,JSON.stringify(o));}catch(e){}}
 function mins(t){var a=t.split(':');return (+a[0])*60+(+a[1]);}
 function hhmm(m){m=((m%1440)+1440)%1440;return ('0'+Math.floor(m/60)).slice(-2)+':'+('0'+(m%60)).slice(-2);}
 var stEl=document.getElementById('sync');
-function status(t){if(stEl)stEl.textContent=t;}
+function status(t){if(stEl)stEl.textContent=t;document.body.classList.toggle('synced',t==='同期: OK');}
 function api(method,day,body){
   return fetch(CFG.url.replace(/\\/$/,'')+'/times?day='+encodeURIComponent(day),{method:method,headers:{'Authorization':'Bearer '+CFG.token,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined})
     .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json();});

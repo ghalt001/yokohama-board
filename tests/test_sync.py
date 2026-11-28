@@ -66,6 +66,9 @@ def test_sync():
             ph.goto("file://" + f)
             pc.wait_for_function("document.getElementById('sync').textContent.includes('OK')")
             assert titles(ph) == ["朝のイベント", "未定の学会"]
+            pc.click("button.time.tbd")
+            assert not pc.is_visible(".hint-local") and "この日だけ有効。開始のみなら" in pc.inner_text(".hint")
+            pc.click("[data-act=close]")
             # Aで入力 → Bを開き直すと反映されている
             pc.click("button.time.tbd")
             pc.fill(".in-s", "08:00")
@@ -95,6 +98,7 @@ def test_sync():
             px.goto("file://" + bad)
             px.wait_for_function("document.getElementById('sync').textContent.includes('できませんでした')", timeout=5000)
             px.click("button.time.tbd")
+            assert px.is_visible(".hint-local")  # 同期できていないときは従来の文言
             px.fill(".in-s", "09:00")
             px.click("[data-act=apply]")
             assert titles(px)[0] == "未定の学会"

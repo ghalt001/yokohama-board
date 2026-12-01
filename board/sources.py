@@ -190,7 +190,7 @@ def parse_budokan(soup, y: int, m: int):
                 continue
             u = tds[0].select_one("._user")
             title = clean(u.get_text(" ")) if u else clean(tds[0].get_text(" "))
-            if not title or title in _SKIP_TITLES or "休館" in title or title.startswith("横浜武道館 教室"):
+            if not title or title in _SKIP_TITLES or "休館" in title:
                 continue
             row_day = int(clean(d.get_text()))
             kubun = clean(tds[1].get_text()) if len(tds) > 1 else ""

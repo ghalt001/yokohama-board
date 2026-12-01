@@ -208,6 +208,14 @@ def test_budokan():
     assert len(dojo) == 1 and dojo[0].start is None
 
 
+def test_budokan_kyoshitsu_is_shown():
+    rows = bd_row(1, "火", "横浜武道館 教室", "横浜市スポーツ協会", "教室", "300", ["9:30"], ["20:00"]) + bd_row(
+        7, "月", "横浜武道館 教室 ＆ ヨコハマ卓球練習の日", "横浜市スポーツ協会", "教室", "500", ["9:30"], ["21:00"])
+    evs, _ = S.parse_budokan(BeautifulSoup(table("arena", rows), "lxml"), 2026, 12)
+    assert [(e.day.day, e.start, e.end, e.note) for e in evs] == [
+        (1, "09:30", "20:00", "教室 来場300人"), (7, "09:30", "21:00", "教室 来場500人")], evs
+
+
 def test_budokan_unreadable_page_warns():
     """表が読めなかったとき、「なし」ではなく警告が出ること(取りこぼしの見逃し防止)。"""
     res = Result("budokan", "横浜武道館", "https://www.yokohama-budokan.com/event/")

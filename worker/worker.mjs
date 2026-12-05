@@ -1,8 +1,14 @@
 // 横浜ボード: 「終日/未定」の手入力時刻を端末間で共有するための小さな保存先(Cloudflare Workers + KV)。
 // 設定: KV の紐づけ名 BOARD_KV / 秘密の変数 API_TOKEN(32文字以上のランダムな文字列)
+// 毎朝の自動実行: Cron Trigger で scheduled() が動き、GitHub Actions を workflow_dispatch で起動する。
+//   GitHub の「予約実行」は数時間遅れることがあるため、時刻どおりに動く Cloudflare から起動する。
+//   秘密の変数 GH_TOKEN(このリポジトリの Actions 実行権限だけを持つ fine-grained トークン)を使う。
 // 保存するのは「イベント名キー → 開始・終了時刻・更新時刻」だけ。日付ごとに保存し、3日で自動的に消える。
 
 const ALLOWED_ORIGIN = "https://ghalt001.github.io"; // ページを置いているサイト(env.ALLOWED_ORIGIN があればそちらを優先)
+const REPO = "ghalt001/yokohama-board"; // env.GH_REPO で上書き可
+const WORKFLOW = "daily.yml"; // env.GH_WORKFLOW で上書き可
+const REF = "main";
 const TTL = 3 * 24 * 3600;
 const TIME = /^(\d{2}:\d{2})?$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -32,15 +38,64 @@ function same(a, b) {
   return d === 0;
 }
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// GitHub の "2027-12-05 01:23:45 UTC" 形式を ISO にそろえる
+function toIso(s) {
+  const m = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}) UTC$/.exec(s || "");
+  return m ? `${m[1]}T${m[2]}Z` : null;
+}
+
+// GitHub Actions の daily.yml を今すぐ実行させる。結果とトークン期限を KV に記録(ボードの警告表示に使う)
+async function dispatch(env, wait = 5000) {
+  let status = -1; // -1: トークン未設定 / 0: 通信できず
+  let expiry = null;
+  if (env.GH_TOKEN) {
+    const url = `https://api.github.com/repos/${env.GH_REPO || REPO}/actions/workflows/${env.GH_WORKFLOW || WORKFLOW}/dispatches`;
+    for (let i = 0; i < 3; i++) {
+      try {
+        const r = await fetch(url, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${env.GH_TOKEN}`,
+            Accept: "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+            "User-Agent": "yokohama-board-worker",
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ ref: REF }),
+        });
+        status = r.status;
+        expiry = toIso(r.headers.get("github-authentication-token-expiration")) || expiry;
+      } catch {
+        status = 0;
+      }
+      if (status !== 0 && status < 500) break; // 成功・設定ミスは再試行しない
+      if (i < 2) await sleep(wait);
+    }
+  }
+  const meta = (await env.BOARD_KV.get("meta", "json")) || {};
+  meta.lastDispatch = { at: new Date().toISOString(), status };
+  if (expiry) meta.tokenExpiry = expiry;
+  await env.BOARD_KV.put("meta", JSON.stringify(meta));
+  return status;
+}
+
 export default {
   async fetch(request, env) {
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(env) });
     const url = new URL(request.url);
-    if (url.pathname !== "/times") return json(env, { error: "not found" }, 404);
+    if (url.pathname !== "/times" && url.pathname !== "/status") return json(env, { error: "not found" }, 404);
 
     const token = (request.headers.get("Authorization") || "").replace(/^Bearer /, "");
     if (!env.API_TOKEN || env.API_TOKEN.length < 32 || !same(token, env.API_TOKEN)) {
       return json(env, { error: "unauthorized" }, 401);
+    }
+    if (url.pathname === "/status") {
+      // 自動実行の状態(ボードの警告表示用)。トークンそのものは返さない
+      if (request.method !== "GET") return json(env, { error: "method not allowed" }, 405);
+      const meta = (await env.BOARD_KV.get("meta", "json")) || {};
+      return json(env, { lastDispatch: meta.lastDispatch || null, tokenExpiry: meta.tokenExpiry || null });
     }
     const day = url.searchParams.get("day") || "";
     if (!DAY.test(day)) return json(env, { error: "bad day" }, 400);
@@ -70,5 +125,8 @@ export default {
       return json(env, cur);
     }
     return json(env, { error: "method not allowed" }, 405);
+  },
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(dispatch(env));
   },
 };

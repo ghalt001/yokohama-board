@@ -42,3 +42,35 @@ https://dash.cloudflare.com/sign-up からメールアドレスで登録しま�
 - 同じイベントを複数の端末で変えた場合は、最後に変えたものが有効になります。
 - 他の端末の変更は、ページを開き直す(または別のアプリから戻ってくる)と反映されます。
 - ブラウザからの利用先は `https://ghalt001.github.io` に限定しています(別のユーザー名やサイトで使う場合は `worker.mjs` 冒頭の `ALLOWED_ORIGIN` を変更)。
+
+---
+
+# 毎朝の自動実行を Cloudflare から起動する(GitHub の予約実行が遅れる対策)
+
+GitHub の予約実行は数時間(最大で十数時間)遅れることがあります。そこで、時刻どおりに動く Cloudflare から
+GitHub に「ボードを更新して」と指示を送ります(手動で Run workflow を押すのと同じ扱いで、すぐ始まります)。
+GitHub 側の従来の予約は、念のためそのまま残します。
+
+## A. GitHub のトークンを作る(このリポジトリの実行権限だけ)
+1. GitHub 右上のアイコン → **Settings** → 左メニューの一番下 **Developer settings** → **Personal access tokens** → **Fine-grained tokens** → **Generate new token**。
+2. **Token name**: `yokohama-board-trigger`。**Expiration**: 最長(365日)。
+3. **Repository access**: **Only select repositories** → `ghalt001/yokohama-board` だけを選びます。
+4. **Permissions → Repository permissions → Actions** を **Read and write** にします(ほかは触りません)。
+5. **Generate token** を押し、表示された `github_pat_…` をコピーします(この画面を閉じると二度と見られません)。
+
+## B. Cloudflare に登録する
+1. Worker の **Settings → Variables and secrets → Add**: Type **Secret**、Variable name `GH_TOKEN`、Value は手順Aのトークン。保存します。
+2. **Edit code** で `worker.js` の中身を、この `worker.mjs`(更新版)の内容にすべて置き換え、**Deploy**。
+3. Worker の **Settings → Trigger Events**(または **Triggers**)→ **Cron Triggers → Add** で次の2つを追加します(UTC表記で、日本時間の 3:10 と 4:40 に当たります)。
+   - `10 18 * * *`
+   - `40 19 * * *`
+
+## C. 動いているかの確認
+- 翌朝、GitHub の **Actions** に「Manually run by …」の実行が 3:10 ごろに出ていれば成功です(予約実行ではなく手動と同じ表示になります)。
+- 2回目(4:40)は予備です。同じ内容でもう一度更新するだけで害はありません。
+
+## トークンの期限が近づいたときのサイン
+- ボードの一番上に、**期限の14日前から赤い枠**で「自動更新用のGitHubトークンの期限が近づいています(あとN日)」と出ます。
+- 期限が切れた後や、起動の指示が失敗しているときも「自動更新の起動に失敗しています」と出ます。
+- GitHub からも、期限が近づくと登録メールアドレス宛に通知メールが届きます。
+- 作り直しは、手順A でトークンを新しく作り、手順B-1 の `GH_TOKEN` の値を新しいものに置き換えるだけです(Cron の設定は変更不要)。

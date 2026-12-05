@@ -93,6 +93,27 @@ def test_sync():
             pc.reload()
             pc.wait_for_function("document.querySelector('li.card.manual')===null", timeout=5000)
             assert titles(pc) == ["朝のイベント", "未定の学会"]
+            # 自動実行の状態: 正常なら警告なし、トークン期限が近い/起動失敗なら警告が出る
+            import json as _j
+
+            def status_page(body):
+                pg = b.new_context().new_page()
+                pg.route("**/status", lambda route: route.fulfill(
+                    status=200, content_type="application/json", headers={"Access-Control-Allow-Origin": "*"}, body=_j.dumps(body)))
+                pg.goto("file://" + f)
+                pg.wait_for_function("document.getElementById('sync').textContent.includes('OK')")
+                time.sleep(0.3)
+                return pg
+
+            soon = (datetime.now(timezone.utc) + timedelta(days=5)).strftime("%Y-%m-%dT%H:%M:%SZ")
+            far = (datetime.now(timezone.utc) + timedelta(days=200)).strftime("%Y-%m-%dT%H:%M:%SZ")
+            past = (datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+            ok = {"status": 204, "at": "x"}
+            assert not status_page({"lastDispatch": ok, "tokenExpiry": far}).is_visible("#healthalert")
+            t = status_page({"lastDispatch": ok, "tokenExpiry": soon}).inner_text("#healthalert")
+            assert "期限が近づいています" in t and "あと5日" in t or "あと6日" in t, t
+            assert "期限が切れています" in status_page({"lastDispatch": ok, "tokenExpiry": past}).inner_text("#healthalert")
+            assert "起動に失敗" in status_page({"lastDispatch": {"status": 401, "at": "x"}, "tokenExpiry": far}).inner_text("#healthalert")
             # 合言葉(トークン)が違うページは同期できず、端末内の保存で動き続ける
             px = b.new_context().new_page()
             px.goto("file://" + bad)

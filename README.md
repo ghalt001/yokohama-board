@@ -100,6 +100,7 @@ python tests/test_sources.py        # 解析処理のテスト(ネットワー�
 python tests/test_protect.py        # パスコード保護のテスト
 python tests/test_ui.py             # 手入力パネルのブラウザ動作テスト(要 playwright)
 python tests/test_sync.py           # 端末間同期のテスト(要 playwright と node)
+python tests/test_worker.py         # Worker の自動実行のテスト(要 node)
 python -m board.main --out site --raw raw   # 実サイトから取得して site/index.html を生成(保護なし・手元確認用)
 BOARD_PASSCODE='十分長いパスコード' python -m board.main --out site --require-passcode   # 本番と同じ(暗号化)
 ```

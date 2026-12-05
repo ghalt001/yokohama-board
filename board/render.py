@@ -249,16 +249,30 @@ function mins(t){var a=t.split(':');return (+a[0])*60+(+a[1]);}
 function hhmm(m){m=((m%1440)+1440)%1440;return ('0'+Math.floor(m/60)).slice(-2)+':'+('0'+(m%60)).slice(-2);}
 var stEl=document.getElementById('sync');
 function status(t){if(stEl)stEl.textContent=t;document.body.classList.toggle('synced',t==='同期: OK');}
-function api(method,day,body){
-  return fetch(CFG.url.replace(/\\/$/,'')+'/times?day='+encodeURIComponent(day),{method:method,headers:{'Authorization':'Bearer '+CFG.token,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined})
+function call(method,path,body){
+  return fetch(CFG.url.replace(/\\/$/,'')+path,{method:method,headers:{'Authorization':'Bearer '+CFG.token,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined})
     .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json();});
+}
+function api(method,day,body){return call(method,'/times?day='+encodeURIComponent(day),body);}
+/* 自動実行(Cloudflare)の状態: 失敗していたり、GitHubトークンの期限が近いときに警告を出す */
+function health(){
+  var box=document.getElementById('healthalert');if(!CFG||!box)return;
+  call('GET','/status').then(function(j){
+    var msg=[];
+    if(j.lastDispatch&&j.lastDispatch.status!==204)msg.push('自動更新の起動に失敗しています(状態 '+j.lastDispatch.status+')。GitHubトークンの設定を確認してください。');
+    if(j.tokenExpiry){
+      var left=Math.ceil((Date.parse(j.tokenExpiry)-Date.now())/864e5);
+      if(left<=14)msg.push(left>0?'自動更新用のGitHubトークンの期限が近づいています(あと'+left+'日)。作り直してください。':'自動更新用のGitHubトークンの期限が切れています。作り直してください。');
+    }
+    box.textContent=msg.join(' ');box.hidden=!msg.length;
+  },function(){});
 }
 var secs=[].slice.call(document.querySelectorAll('section.day'));
 var days={};secs.forEach(function(s){days[s.getAttribute('data-day')]=1;});
 var store=load(),clean={};
 Object.keys(store).forEach(function(d){if(days[d])clean[d]=store[d];});  /* 他の日の入力は破棄(その日限り) */
 store=clean;save(store);
-if(CFG)status('同期: 確認中…');
+if(CFG){status('同期: 確認中…');health();}
 secs.forEach(function(sec){
   var day=sec.getAttribute('data-day');
   var ul=sec.querySelector('ul.cards');
@@ -364,6 +378,7 @@ def render(results, now: datetime, targets: list[date], sync: dict | None = None
         f"<style>{CSS}</style></head><body><main>",
         f"<h1>横浜 イベント・入港ボード</h1>",
         f"<p class='meta'>{fmt_day(today)} 版 / 更新 {now:%H:%M} JST(毎朝自動更新)<span id='sync' class='sync'></span></p>",
+        "<div class='alert' id='healthalert' hidden></div>",
     ]
     if problems:
         parts.append("<div class='alert'><b>取得できなかった/要確認の項目</b><ul>")

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import os
@@ -181,6 +182,7 @@ class Fetcher:
         return r
 
     def _key(self, url: str) -> str:
+        # tools/push_budokan.ps1 も同じ方法でキーを作る(URLのSHA1の先頭20文字)
         return "page-" + hashlib.sha1(url.encode()).hexdigest()[:20]
 
     def _request_relayed(self, url: str):
@@ -210,18 +212,20 @@ class Fetcher:
                             print(f"[DIAG] /cache -> {cr.status_code}(前回分なし)")
                         if cr.status_code == 200:
                             j = cr.json()
-                            page = Page(j["html"].encode("utf-8"), stale_at=float(j["t"]))
+                            raw = base64.b64decode(j["b64"]) if "b64" in j else j["html"].encode("utf-8")
+                            page = Page(raw, stale_at=float(j["t"]))
                             self.stale[url] = float(j["t"])
                             print(f"[INFO] {url} は取得できず、前回取得分を使います")
                     except (requests.RequestException, ValueError, KeyError):
                         pass
             if page is None:
                 raise direct_err
-        if self.relay and page.stale_at is None and len(page.content) < 800_000:
+        if self.relay and page.stale_at is None and len(page.content) < 850_000:
             try:  # 取れたら控えを更新(失敗しても取得自体は成功扱い)
                 self._relay_call(
                     "PUT", "/cache", params={"key": self._key(url)},
-                    data=json.dumps({"html": page.text, "t": time.time()}), headers={"Content-Type": "application/json"},
+                    data=json.dumps({"b64": base64.b64encode(page.content).decode(), "t": time.time()}),
+                    headers={"Content-Type": "application/json"},
                 )
             except requests.RequestException:
                 pass

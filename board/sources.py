@@ -6,10 +6,12 @@
 from __future__ import annotations
 
 import re
+import time
 from datetime import date, datetime, timedelta, timezone
 from urllib.parse import urljoin
 
 JST = timezone(timedelta(hours=9))
+FRESH_HOURS = 36  # 武道館の控え(PCから毎日送る)が、これより新しければ警告しない
 
 from .models import Event, Result, Ship
 from .util import (
@@ -227,7 +229,8 @@ def budokan(ctx, res: Result):
         soup = ctx.fetch.get_soup(page, f"budokan-{y}{m:02d}")
         evs, nrows = parse_budokan(soup, y, m)
         stale = getattr(ctx.fetch, "stale", {}).get(page)
-        if stale:
+        if stale and time.time() - stale > FRESH_HOURS * 3600:
+            # PCからの送信が止まっている等で、控えが古いときだけ警告する(新しければ通常どおり表示)
             when = datetime.fromtimestamp(stale, JST).strftime("%m/%d %H:%M")
             res.warnings.append(f"{y}年{m}月: 公式サイトから取得できなかったため、{when}取得の前回分を表示しています(変更・追加は反映されていません)")
         for e in evs:

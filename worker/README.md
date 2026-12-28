@@ -84,3 +84,16 @@ GitHub 側の従来の予約は、念のためそのまま残します。
 3. それもだめなら、取れた日に `/cache` に保存しておいた前回分を使う(ボードに「前回分を表示しています」と警告が出る)
 
 追加の設定は不要です(`API_TOKEN` と KV をそのまま使います)。`worker.mjs` を更新したら Cloudflare で Edit code → 貼り替え → Deploy してください。
+
+## 武道館: PC から取得して送る(tools/push_budokan.ps1)
+
+GitHub も Cloudflare も、武道館のサイトに 403 で断られることが分かりました(クラウド事業者のIPを断っていると思われます)。
+そのため、日本の家庭用回線の Windows PC から武道館のページを取り、Worker の `/cache` に送ります。
+ボードは、直接取れなかったとき、この控えを使います(控えが36時間より古いときだけ、画面に警告を出します)。
+
+1. `tools` フォルダの `push_budokan.ps1` と `register_task.ps1` を、PC の同じフォルダに置く。
+2. PowerShell で `setx BOARD_URL "https://yokohama-board.halt-c19.workers.dev"` と `setx BOARD_TOKEN "(API_TOKEN と同じ合言葉)"` を実行し、PowerShell を開き直す。
+3. `powershell -ExecutionPolicy Bypass -File push_budokan.ps1` で1回試す(OK と出れば成功。ボードの作り直しも依頼される)。
+4. `powershell -ExecutionPolicy Bypass -File register_task.ps1` で、毎日2:30とログオン時の自動実行を登録する。
+
+ログは `%LOCALAPPDATA%\yokohama-board\push.log`。`/dispatch`(POST)は、送ったあとにボードを作り直させるための入口です。

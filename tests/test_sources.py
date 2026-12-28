@@ -557,7 +557,8 @@ def _relay_fetcher(monkeypatch, direct, proxy, cache):
 def test_relay_direct_ok_updates_cache(monkeypatch):
     f, puts = _relay_fetcher(monkeypatch, (200, b"<p>direct</p>"), (500,), (404,))
     assert f.get_soup("https://www.yokohama-budokan.com/event/", "t").text == "direct"
-    assert len(puts) == 1 and "direct" in puts[0]
+    import base64, json as _j
+    assert len(puts) == 1 and base64.b64decode(_j.loads(puts[0])["b64"]) == b"<p>direct</p>"
 
 
 def test_relay_403_uses_proxy(monkeypatch):
@@ -613,3 +614,32 @@ def test_budokan_warns_when_using_stale_page():
     res = Result(key="budokan", name="横浜武道館", url="https://www.yokohama-budokan.com/event/")
     S.budokan(ctx, res)
     assert any("前回分" in w and "11/15" in w for w in res.warnings), res.warnings
+
+
+def test_cache_b64_roundtrip_keeps_bytes(monkeypatch):
+    import base64
+    raw = "<p>日本語</p>".encode("shift_jis")
+    j = {"b64": base64.b64encode(raw).decode(), "t": 1_700_000_000.0}
+    f, _ = _relay_fetcher(monkeypatch, (403, b"no"), (502, b""), (200, b"", j))
+    page = f._request_relayed("https://www.yokohama-budokan.com/event/")
+    assert page.content == raw
+
+
+def test_budokan_no_warning_when_cache_is_fresh():
+    import time
+    from datetime import date
+    from bs4 import BeautifulSoup
+    from board import sources as S
+    from board.models import Result
+    from board.util import Ctx
+
+    class F:
+        stale = {}
+
+        def get_soup(self, url, tag):
+            self.stale[url] = time.time() - 3600  # 1時間前にPCから送られた控え
+            return BeautifulSoup("<table><tr><th>日</th></tr></table>", "lxml")
+
+    res = Result(key="budokan", name="横浜武道館", url="https://www.yokohama-budokan.com/event/")
+    S.budokan(Ctx(today=date(2026, 12, 28), targets=[date(2026, 12, 28)], fetch=F()), res)
+    assert not any("前回分" in w for w in res.warnings), res.warnings

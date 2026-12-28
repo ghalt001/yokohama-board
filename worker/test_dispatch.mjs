@@ -98,6 +98,22 @@ assert.deepEqual(j, { html: "<p>x</p>", t: 123 });
 assert.equal((await cc("../x")).status, 400);
 assert.equal((await cc("page-abc", "PUT", "not json")).status, 400);
 assert.equal((await cc("page-abc", "PUT", JSON.stringify({ html: 1, t: 1 }))).status, 400);
-assert.equal((await cc("page-abc", "PUT", JSON.stringify({ html: "a".repeat(950 * 1024), t: 1 }))).status, 413);
+assert.equal((await cc("page-abc", "PUT", JSON.stringify({ html: "a".repeat(1300 * 1024), t: 1 }))).status, 413);
 assert.equal((await worker.fetch(new Request("https://w.example/cache?key=page-abc"), env)).status, 401);
+
+// 8. /cache は b64(バイト列そのまま)も保存でき、不正なb64は拒否
+assert.equal((await cc("page-b", "PUT", JSON.stringify({ b64: "PHA+eDwvcD4=", t: 5 }))).status, 200);
+assert.deepEqual(await (await cc("page-b")).json(), { b64: "PHA+eDwvcD4=", t: 5 });
+assert.equal((await cc("page-b", "PUT", JSON.stringify({ b64: "<script>", t: 5 }))).status, 400);
+
+// 9. /dispatch: 認証必須・POSTのみ。PCから控えを送ったあとの「ボード作り直し」依頼
+calls.length = 0;
+plan = [{ status: 204 }];
+const dp = (method, headers = auth) => worker.fetch(new Request("https://w.example/dispatch", { method, headers }), env);
+r = await dp("POST");
+assert.equal(r.status, 200);
+assert.equal((await r.json()).status, 204);
+assert.equal(calls.length, 1);
+assert.equal((await dp("GET")).status, 405);
+assert.equal((await dp("POST", {})).status, 401);
 console.log("PASS dispatch");

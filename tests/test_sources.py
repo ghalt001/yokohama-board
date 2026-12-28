@@ -495,3 +495,28 @@ if __name__ == "__main__":
                 print("FAIL", name, repr(e))
                 traceback.print_exc()
     sys.exit(1 if fails else 0)
+
+
+def test_fetch_retries_403_with_browser_headers(monkeypatch):
+    from board import util
+
+    calls = []
+
+    class R:
+        def __init__(self, code):
+            self.status_code = code
+            self.content = b"<html>ok</html>"
+            self.text = "ok"
+
+    f = util.Fetcher(None, delay=0)
+    monkeypatch.setattr(util.time, "sleep", lambda s: None)
+
+    def fake_get(url, timeout=30, headers=None):
+        calls.append(headers)
+        return R(403 if len(calls) < 3 else 200)
+
+    monkeypatch.setattr(f.s, "get", fake_get)
+    monkeypatch.setattr(f, "_allowed", lambda u: True)
+    soup = f.get_soup("https://example.com/a?x=1", "t")
+    assert soup.text == "ok"
+    assert calls[0] is None and "Chrome" in calls[1]["User-Agent"]

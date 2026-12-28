@@ -14,6 +14,12 @@ from bs4 import BeautifulSoup
 
 UA = "Mozilla/5.0 (compatible; yokohama-taxi-board/1.0; personal use)"
 
+BROWSER_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "ja,en-US;q=0.7,en;q=0.3",
+}
+
 TIME_PAT = r"(\d{1,2}\s*(?:[:：]|時)\s*\d{2})"
 
 
@@ -144,6 +150,27 @@ class Fetcher:
             self._robots[base] = rp
         return rp.can_fetch(UA, url)
 
+
+    def _request(self, url: str, ok_404: bool = False):
+        """最大4回試す。失敗したら待ってから、2回目以降の403/429ははブラウザ相当のヘッダーで再試行。"""
+        last: Exception | None = None
+        for attempt in range(4):
+            try:
+                if attempt >= 1 and isinstance(last, FetchError) and str(last) in ("HTTP 403", "HTTP 429"):
+                    r = self.s.get(url, timeout=30, headers={**BROWSER_HEADERS, "Referer": url.split("?")[0]})
+                else:
+                    r = self.s.get(url, timeout=30)
+                self._last = time.time()
+                if r.status_code == 200:
+                    return r
+                if r.status_code == 404 and ok_404:
+                    return None
+                last = FetchError(f"HTTP {r.status_code}")
+            except requests.RequestException as e:
+                last = FetchError(str(e)[:120])
+            time.sleep(3 * (attempt + 1))
+        raise last or FetchError("取得失敗")
+
     def get_text(self, url: str, tag: str, ext: str = "txt", robots: bool = True, ok_404: bool = False):
         """テキスト(JSON/ICSなど)を取得。ok_404=True のとき 404 は None を返す。"""
         if robots and not self._allowed(url):
@@ -151,23 +178,9 @@ class Fetcher:
         wait = self.delay - (time.time() - self._last)
         if wait > 0:
             time.sleep(wait)
-        last: Exception | None = None
-        r = None
-        for attempt in range(3):
-            try:
-                r = self.s.get(url, timeout=30)
-                self._last = time.time()
-                if r.status_code == 200:
-                    break
-                if r.status_code == 404 and ok_404:
-                    return None
-                last = FetchError(f"HTTP {r.status_code}")
-            except requests.RequestException as e:
-                last = FetchError(str(e)[:120])
-            r = None
-            time.sleep(2 * (attempt + 1))
+        r = self._request(url, ok_404=ok_404)
         if r is None:
-            raise last or FetchError("取得失敗")
+            return None
         if self.raw_dir:
             fn = re.sub(r"[^\w.-]", "_", tag) + "." + ext
             with open(os.path.join(self.raw_dir, fn), "wb") as f:
@@ -190,21 +203,7 @@ class Fetcher:
         wait = self.delay - (time.time() - self._last)
         if wait > 0:
             time.sleep(wait)
-        last: Exception | None = None
-        r = None
-        for attempt in range(3):
-            try:
-                r = self.s.get(url, timeout=30)
-                self._last = time.time()
-                if r.status_code == 200:
-                    break
-                last = FetchError(f"HTTP {r.status_code}")
-            except requests.RequestException as e:
-                last = FetchError(str(e)[:120])
-            r = None
-            time.sleep(2 * (attempt + 1))
-        if r is None:
-            raise last or FetchError("取得失敗")
+        r = self._request(url)
         if self.raw_dir:
             fn = re.sub(r"[^\w.-]", "_", tag) + ".html"
             with open(os.path.join(self.raw_dir, fn), "wb") as f:

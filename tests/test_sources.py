@@ -507,6 +507,7 @@ def test_fetch_retries_403_with_browser_headers(monkeypatch):
             self.status_code = code
             self.content = b"<html>ok</html>"
             self.text = "ok"
+            self.headers = {"Server": "test"}
 
     f = util.Fetcher(None, delay=0)
     monkeypatch.setattr(util.time, "sleep", lambda s: None)

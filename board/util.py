@@ -166,6 +166,11 @@ class Fetcher:
                 if r.status_code == 404 and ok_404:
                     return None
                 last = FetchError(f"HTTP {r.status_code}")
+                if r.status_code in (403, 429):
+                    # 原因調べ用: 拒否した側の情報を実行ログに残す(本文は先頭だけ)
+                    hd = {k: v for k, v in r.headers.items() if k.lower() in ("server", "via", "cf-ray", "x-cache", "x-amz-cf-id", "x-akamai-transform", "retry-after")}
+                    body = re.sub(r"\s+", " ", r.text or "")[:200]
+                    print(f"[DIAG] {url} -> {r.status_code} attempt={attempt + 1} headers={hd} body={body!r}")
             except requests.RequestException as e:
                 last = FetchError(str(e)[:120])
             time.sleep(3 * (attempt + 1))

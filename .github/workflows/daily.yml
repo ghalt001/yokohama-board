@@ -2,9 +2,9 @@ name: daily-board
 
 on:
   schedule:
-    # GitHubの定期実行は日本時間 3:07 と 4:47 頃(UTC 18:07 / 19:47)。毎時0分は混むので外してあり、混雑時は遅れることがあります
-    - cron: "7 18 * * *"
-    - cron: "47 19 * * *"
+    # 主な起動は Cloudflare Cron(日本時間 3:10 と 4:40)。これは Cloudflare が失敗したときの保険で、
+    # 日本時間 6:37 に1回だけ動かす(毎時0分は混むので外してあり、混雑時は遅れることがあります)
+    - cron: "37 21 * * *"
   workflow_dispatch: # 手動実行ボタン用
     inputs:
       date:

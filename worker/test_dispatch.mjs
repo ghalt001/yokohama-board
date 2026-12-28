@@ -70,4 +70,34 @@ assert.equal((await (await status()).json()).lastDispatch.status, -1);
 
 // 5. /status は合言葉なしでは見られない
 assert.equal((await status("wrong")).status, 401);
+
+// 6. /proxy: 許可サイトだけ代行。認証必須・他サイト/他スキームは拒否・取得失敗は502
+const auth = { Authorization: "Bearer " + env.API_TOKEN };
+const px = (u, headers = auth) => worker.fetch(new Request("https://w.example/proxy?url=" + encodeURIComponent(u), { headers }), env);
+calls.length = 0;
+plan = [{ status: 200 }];
+let r = await px("https://www.yokohama-budokan.com/event/?year=2026&month=12");
+assert.equal(r.status, 200);
+assert.equal(calls[0].url, "https://www.yokohama-budokan.com/event/?year=2026&month=12");
+assert.equal((await px("https://www.yokohama-budokan.com/", {})).status, 401);
+assert.equal((await px("https://evil.example/x")).status, 403);
+assert.equal((await px("http://www.yokohama-budokan.com/x")).status, 403);
+assert.equal((await px("https://api.github.com/user")).status, 403);
+plan = [{ status: 403 }];
+assert.equal((await px("https://www.yokohama-budokan.com/x")).status, 502);
+plan = [{ throw: true }];
+assert.equal((await px("https://www.yokohama-budokan.com/x")).status, 502);
+
+// 7. /cache: 保存→読み出し。不正なキー・形式・大きすぎる本文は拒否
+const cc = (key, method = "GET", body) =>
+  worker.fetch(new Request("https://w.example/cache?key=" + key, { method, headers: auth, body }), env);
+assert.equal((await cc("page-abc")).status, 404);
+assert.equal((await cc("page-abc", "PUT", JSON.stringify({ html: "<p>x</p>", t: 123 }))).status, 200);
+j = await (await cc("page-abc")).json();
+assert.deepEqual(j, { html: "<p>x</p>", t: 123 });
+assert.equal((await cc("../x")).status, 400);
+assert.equal((await cc("page-abc", "PUT", "not json")).status, 400);
+assert.equal((await cc("page-abc", "PUT", JSON.stringify({ html: 1, t: 1 }))).status, 400);
+assert.equal((await cc("page-abc", "PUT", JSON.stringify({ html: "a".repeat(950 * 1024), t: 1 }))).status, 413);
+assert.equal((await worker.fetch(new Request("https://w.example/cache?key=page-abc"), env)).status, 401);
 console.log("PASS dispatch");

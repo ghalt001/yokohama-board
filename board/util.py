@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -125,8 +126,29 @@ def enrich(ctx: Ctx, event, tag: str) -> None:
     event.end = event.end or e
 
 
+# GitHub のIPを断るサイト。ここは直接取れなければ Cloudflare Worker(/proxy)に代行させ、
+# それも駄目なら前回取得した控え(/cache)を「前回分」として使う
+RELAY_HOSTS = ("www.yokohama-budokan.com",)
+
+
+class Page:
+    """取得したページ。stale_at があれば「前回取得分」(取得できなかった日の代わり)。"""
+
+    def __init__(self, content: bytes, stale_at: float | None = None):
+        self.status_code = 200
+        self.content = content
+        self.stale_at = stale_at
+
+    @property
+    def text(self) -> str:
+        return self.content.decode("utf-8", errors="replace")
+
+
 class Fetcher:
-    def __init__(self, raw_dir: str | None = None, delay: float = 1.0):
+    def __init__(self, raw_dir: str | None = None, delay: float = 1.0, relay: dict | None = None):
+        self.relay = relay  # {"url": WorkerのURL, "token": 合言葉}。None なら代行・控えは使わない
+        self.stale: dict[str, float] = {}  # 前回分で代用したURL → 取得時刻(epoch秒)
+        self.relayed: set[str] = set()  # Worker経由で取れたURL
         self.s = requests.Session()
         self.s.headers.update({"User-Agent": UA, "Accept-Language": "ja,en;q=0.5"})
         self.raw_dir = raw_dir
@@ -151,10 +173,58 @@ class Fetcher:
         return rp.can_fetch(UA, url)
 
 
-    def _request(self, url: str, ok_404: bool = False):
+    def _relay_call(self, method: str, path: str, **kw):
+        r = self.s.request(
+            method, self.relay["url"] + path, timeout=40,
+            headers={"Authorization": "Bearer " + self.relay["token"], **kw.pop("headers", {})}, **kw,
+        )
+        return r
+
+    def _key(self, url: str) -> str:
+        return "page-" + hashlib.sha1(url.encode()).hexdigest()[:20]
+
+    def _request_relayed(self, url: str):
+        """直接 → Worker代行 → 前回の控え の順に試す(RELAY_HOSTS 用)。"""
+        try:
+            r = self._request(url, attempts=2)
+            page = Page(r.content)
+        except FetchError as direct_err:
+            page = None
+            if self.relay:
+                try:
+                    pr = self._relay_call("GET", "/proxy", params={"url": url})
+                    if pr.status_code == 200 and pr.content:
+                        page = Page(pr.content)
+                        self.relayed.add(url)
+                        print(f"[INFO] {url} は直接は取れず、Cloudflare経由で取得しました")
+                except requests.RequestException:
+                    pass
+                if page is None:
+                    try:
+                        cr = self._relay_call("GET", "/cache", params={"key": self._key(url)})
+                        if cr.status_code == 200:
+                            j = cr.json()
+                            page = Page(j["html"].encode("utf-8"), stale_at=float(j["t"]))
+                            self.stale[url] = float(j["t"])
+                            print(f"[INFO] {url} は取得できず、前回取得分を使います")
+                    except (requests.RequestException, ValueError, KeyError):
+                        pass
+            if page is None:
+                raise direct_err
+        if self.relay and page.stale_at is None and len(page.content) < 800_000:
+            try:  # 取れたら控えを更新(失敗しても取得自体は成功扱い)
+                self._relay_call(
+                    "PUT", "/cache", params={"key": self._key(url)},
+                    data=json.dumps({"html": page.text, "t": time.time()}), headers={"Content-Type": "application/json"},
+                )
+            except requests.RequestException:
+                pass
+        return page
+
+    def _request(self, url: str, ok_404: bool = False, attempts: int = 4):
         """最大4回試す。失敗したら待ってから、2回目以降の403/429ははブラウザ相当のヘッダーで再試行。"""
         last: Exception | None = None
-        for attempt in range(4):
+        for attempt in range(attempts):
             try:
                 if attempt >= 1 and isinstance(last, FetchError) and str(last) in ("HTTP 403", "HTTP 429"):
                     r = self.s.get(url, timeout=30, headers={**BROWSER_HEADERS, "Referer": url.split("?")[0]})
@@ -208,7 +278,7 @@ class Fetcher:
         wait = self.delay - (time.time() - self._last)
         if wait > 0:
             time.sleep(wait)
-        r = self._request(url)
+        r = self._request_relayed(url) if urlparse(url).netloc in RELAY_HOSTS else self._request(url)
         if self.raw_dir:
             fn = re.sub(r"[^\w.-]", "_", tag) + ".html"
             with open(os.path.join(self.raw_dir, fn), "wb") as f:

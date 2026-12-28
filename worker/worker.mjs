@@ -10,6 +10,12 @@ const REPO = "ghalt001/yokohama-board"; // env.GH_REPO で上書き可
 const WORKFLOW = "daily.yml"; // env.GH_WORKFLOW で上書き可
 const REF = "main";
 const TTL = 3 * 24 * 3600;
+// 取得代行(/proxy): GitHub のIPを断るサイト向け。許可するのはここに書いたサイトだけ
+const PROXY_HOSTS = ["www.yokohama-budokan.com"];
+const CACHE_TTL = 21 * 24 * 3600; // 取得済みページの控え(/cache)。取得に失敗した日に「前回分」として使う
+const CACHE_KEY = /^[a-z0-9_-]{1,64}$/;
+const CACHE_MAX = 900 * 1024;
+const BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 const TIME = /^(\d{2}:\d{2})?$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -81,11 +87,61 @@ async function dispatch(env, wait = 5000) {
   return status;
 }
 
+// 許可したサイトのページを、Cloudflare 側から取ってそのまま返す
+async function proxy(env, request, url) {
+  if (request.method !== "GET") return json(env, { error: "method not allowed" }, 405);
+  let target;
+  try {
+    target = new URL(url.searchParams.get("url") || "");
+  } catch {
+    return json(env, { error: "bad url" }, 400);
+  }
+  if (target.protocol !== "https:" || !(env.PROXY_HOSTS ? env.PROXY_HOSTS.split(",") : PROXY_HOSTS).includes(target.hostname)) {
+    return json(env, { error: "host not allowed" }, 403);
+  }
+  let r;
+  try {
+    r = await fetch(target.toString(), {
+      headers: { "User-Agent": BROWSER_UA, "Accept-Language": "ja,en-US;q=0.7,en;q=0.3", Accept: "text/html,application/xhtml+xml,*/*;q=0.8" },
+      redirect: "manual", // 他サイトへ飛ばされても追いかけない
+    });
+  } catch {
+    return json(env, { error: "upstream unreachable" }, 502);
+  }
+  if (r.status !== 200) return json(env, { error: "upstream", status: r.status }, 502);
+  const buf = await r.arrayBuffer();
+  return new Response(buf, { status: 200, headers: { "Content-Type": r.headers.get("Content-Type") || "text/html", "Cache-Control": "no-store" } });
+}
+
+// 取得済みページの控え。GET=読み出し / PUT=保存(本文と取得時刻)
+async function cache(env, request, url) {
+  const key = url.searchParams.get("key") || "";
+  if (!CACHE_KEY.test(key)) return json(env, { error: "bad key" }, 400);
+  if (request.method === "GET") {
+    const v = await env.BOARD_KV.get("page:" + key, "json");
+    return v ? json(env, v) : json(env, { error: "none" }, 404);
+  }
+  if (request.method === "PUT") {
+    const text = await request.text();
+    if (text.length > CACHE_MAX) return json(env, { error: "too large" }, 413);
+    let b;
+    try {
+      b = JSON.parse(text);
+    } catch {
+      return json(env, { error: "bad json" }, 400);
+    }
+    if (!b || typeof b.html !== "string" || !Number.isFinite(b.t)) return json(env, { error: "bad item" }, 400);
+    await env.BOARD_KV.put("page:" + key, JSON.stringify({ html: b.html, t: b.t }), { expirationTtl: CACHE_TTL });
+    return json(env, { ok: true });
+  }
+  return json(env, { error: "method not allowed" }, 405);
+}
+
 export default {
   async fetch(request, env) {
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(env) });
     const url = new URL(request.url);
-    if (url.pathname !== "/times" && url.pathname !== "/status") return json(env, { error: "not found" }, 404);
+    if (!["/times", "/status", "/proxy", "/cache"].includes(url.pathname)) return json(env, { error: "not found" }, 404);
 
     const token = (request.headers.get("Authorization") || "").replace(/^Bearer /, "");
     if (!env.API_TOKEN || env.API_TOKEN.length < 32 || !same(token, env.API_TOKEN)) {
@@ -97,6 +153,8 @@ export default {
       const meta = (await env.BOARD_KV.get("meta", "json")) || {};
       return json(env, { lastDispatch: meta.lastDispatch || null, tokenExpiry: meta.tokenExpiry || null });
     }
+    if (url.pathname === "/proxy") return proxy(env, request, url);
+    if (url.pathname === "/cache") return cache(env, request, url);
     const day = url.searchParams.get("day") || "";
     if (!DAY.test(day)) return json(env, { error: "bad day" }, 400);
     const key = "day:" + day;

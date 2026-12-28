@@ -521,3 +521,95 @@ def test_fetch_retries_403_with_browser_headers(monkeypatch):
     soup = f.get_soup("https://example.com/a?x=1", "t")
     assert soup.text == "ok"
     assert calls[0] is None and "Chrome" in calls[1]["User-Agent"]
+
+
+def _relay_fetcher(monkeypatch, direct, proxy, cache):
+    """直接取得・Worker代行・控えの3段を擬似応答に差し替えたFetcher。"""
+    from board import util
+
+    class R:
+        def __init__(self, code, body=b"", j=None):
+            self.status_code, self.content, self._j = code, body, j
+            self.text = body.decode()
+            self.headers = {}
+
+        def json(self):
+            return self._j
+
+    puts = []
+    f = util.Fetcher(None, delay=0, relay={"url": "https://w.example", "token": "t" * 40})
+    monkeypatch.setattr(util.time, "sleep", lambda s: None)
+    monkeypatch.setattr(f, "_allowed", lambda u: True)
+    monkeypatch.setattr(f.s, "get", lambda url, **kw: R(*direct))
+
+    def req(method, url, **kw):
+        if method == "PUT":
+            puts.append(kw["data"])
+            return R(200, b"{}")
+        if "/proxy" in url:
+            return R(*proxy)
+        return R(*cache)
+
+    monkeypatch.setattr(f.s, "request", req)
+    return f, puts
+
+
+def test_relay_direct_ok_updates_cache(monkeypatch):
+    f, puts = _relay_fetcher(monkeypatch, (200, b"<p>direct</p>"), (500,), (404,))
+    assert f.get_soup("https://www.yokohama-budokan.com/event/", "t").text == "direct"
+    assert len(puts) == 1 and "direct" in puts[0]
+
+
+def test_relay_403_uses_proxy(monkeypatch):
+    f, puts = _relay_fetcher(monkeypatch, (403, b"no"), (200, b"<p>via proxy</p>"), (404,))
+    assert f.get_soup("https://www.yokohama-budokan.com/event/", "t").text == "via proxy"
+    assert not f.stale and len(puts) == 1
+
+
+def test_relay_all_fail_uses_stale_cache(monkeypatch):
+    j = {"html": "<p>old</p>", "t": 1_700_000_000.0}
+    f, puts = _relay_fetcher(monkeypatch, (403, b"no"), (502, b""), (200, b"", j))
+    u = "https://www.yokohama-budokan.com/event/"
+    assert f.get_soup(u, "t").text == "old"
+    assert f.stale[u] == 1_700_000_000.0 and not puts  # 前回分は控えを上書きしない
+
+
+def test_relay_nothing_available_raises(monkeypatch):
+    import pytest
+    from board.util import FetchError
+
+    f, _ = _relay_fetcher(monkeypatch, (403, b"no"), (502, b""), (404, b""))
+    with pytest.raises(FetchError, match="403"):
+        f.get_soup("https://www.yokohama-budokan.com/event/", "t")
+
+
+def test_other_hosts_do_not_use_relay(monkeypatch):
+    import pytest
+    from board.util import FetchError
+
+    f, puts = _relay_fetcher(monkeypatch, (403, b"no"), (200, b"<p>x</p>"), (404,))
+    with pytest.raises(FetchError):
+        f.get_soup("https://example.com/", "t")
+    assert not puts
+
+
+def test_budokan_warns_when_using_stale_page():
+    from datetime import date
+    from board import sources as S
+    from board.models import Result
+    from board.util import Ctx
+
+    html = "<table><tr><th>日</th></tr></table>"
+    from bs4 import BeautifulSoup
+
+    class F:
+        stale = {}
+
+        def get_soup(self, url, tag):
+            self.stale[url] = 1_700_000_000.0
+            return BeautifulSoup(html, "lxml")
+
+    ctx = Ctx(today=date(2026, 12, 28), targets=[date(2026, 12, 28)], fetch=F())
+    res = Result(key="budokan", name="横浜武道館", url="https://www.yokohama-budokan.com/event/")
+    S.budokan(ctx, res)
+    assert any("前回分" in w and "11/15" in w for w in res.warnings), res.warnings

@@ -48,7 +48,8 @@ def _sync_config():
 def run(out_dir: str, raw_dir: str | None, fetcher=None, now: datetime | None = None) -> list[Result]:
     now = now or datetime.now(JST)
     today = now.date()
-    ctx = Ctx(today=today, targets=[today, today + timedelta(days=1)], fetch=fetcher or Fetcher(raw_dir))
+    sync, sync_problem = _sync_config()
+    ctx = Ctx(today=today, targets=[today, today + timedelta(days=1)], fetch=fetcher or Fetcher(raw_dir, relay=sync))
     results: list[Result] = []
     for key, name, url, fn in SOURCES:
         res = Result(key=key, name=name, url=url)
@@ -61,7 +62,6 @@ def run(out_dir: str, raw_dir: str | None, fetcher=None, now: datetime | None = 
             print(f"[OK] {name}: events={len(res.events)} ships={len(res.ships)} warn={len(res.warnings)}")
         results.append(res)
 
-    sync, sync_problem = _sync_config()
     print("[OK] 端末間同期: " + ("有効" if sync else (sync_problem or "未設定(端末内の保存のみ)")))
     os.makedirs(out_dir, exist_ok=True)
     with open(os.path.join(out_dir, "index.html"), "w", encoding="utf-8") as f:

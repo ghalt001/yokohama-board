@@ -6,8 +6,10 @@
 from __future__ import annotations
 
 import re
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from urllib.parse import urljoin
+
+JST = timezone(timedelta(hours=9))
 
 from .models import Event, Result, Ship
 from .util import (
@@ -224,6 +226,10 @@ def budokan(ctx, res: Result):
         page = f"{res.url}?year={y}&month={m}"
         soup = ctx.fetch.get_soup(page, f"budokan-{y}{m:02d}")
         evs, nrows = parse_budokan(soup, y, m)
+        stale = getattr(ctx.fetch, "stale", {}).get(page)
+        if stale:
+            when = datetime.fromtimestamp(stale, JST).strftime("%m/%d %H:%M")
+            res.warnings.append(f"{y}年{m}月: 公式サイトから取得できなかったため、{when}取得の前回分を表示しています(変更・追加は反映されていません)")
         for e in evs:
             e.url = page
         res.events.extend(evs)

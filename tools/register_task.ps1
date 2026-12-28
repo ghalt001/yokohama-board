@@ -1,4 +1,4 @@
-# push_budokan.ps1 を、Windows のタスクスケジューラに登録する(毎日 2:30 と、ログオン時)。
+﻿# push_budokan.ps1 を、Windows のタスクスケジューラに登録する(毎日 2:30 と、ログオン時)。
 # PC が 2:30 に起きていなくても、次に使い始めたとき(StartWhenAvailable / ログオン時)に動く。
 # 使い方(PowerShell):  powershell -ExecutionPolicy Bypass -File tools\register_task.ps1
 # 管理者権限は不要。やめるとき: Unregister-ScheduledTask -TaskName YokohamaBoardBudokan -Confirm:$false

@@ -1,4 +1,4 @@
-# 横浜武道館のイベントページを、この PC(日本の家庭用回線)から取得して Cloudflare Worker に送る。
+﻿# 横浜武道館のイベントページを、この PC(日本の家庭用回線)から取得して Cloudflare Worker に送る。
 # 武道館のサイトは GitHub / Cloudflare のサーバーからのアクセスを断る(403)ため、PC が代わりに取ってくる。
 # 毎日の自動実行は tools/register_task.ps1 で登録する。手で試すときは: powershell -File tools\push_budokan.ps1
 #

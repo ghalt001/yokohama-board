@@ -190,18 +190,24 @@ class Fetcher:
             page = Page(r.content)
         except FetchError as direct_err:
             page = None
+            if not self.relay:
+                print("[DIAG] Cloudflare代行は未設定です(SYNC_URL / SYNC_TOKEN)")
             if self.relay:
                 try:
                     pr = self._relay_call("GET", "/proxy", params={"url": url})
+                    if pr.status_code != 200:
+                        print(f"[DIAG] /proxy -> {pr.status_code} {re.sub(chr(10), ' ', (pr.text or '')[:200])!r}")
                     if pr.status_code == 200 and pr.content:
                         page = Page(pr.content)
                         self.relayed.add(url)
                         print(f"[INFO] {url} は直接は取れず、Cloudflare経由で取得しました")
-                except requests.RequestException:
-                    pass
+                except requests.RequestException as e:
+                    print(f"[DIAG] /proxy 通信エラー: {str(e)[:120]}")
                 if page is None:
                     try:
                         cr = self._relay_call("GET", "/cache", params={"key": self._key(url)})
+                        if cr.status_code != 200:
+                            print(f"[DIAG] /cache -> {cr.status_code}(前回分なし)")
                         if cr.status_code == 200:
                             j = cr.json()
                             page = Page(j["html"].encode("utf-8"), stale_at=float(j["t"]))

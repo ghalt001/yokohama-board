@@ -643,3 +643,20 @@ def test_budokan_no_warning_when_cache_is_fresh():
     res = Result(key="budokan", name="横浜武道館", url="https://www.yokohama-budokan.com/event/")
     S.budokan(Ctx(today=date(2026, 12, 28), targets=[date(2026, 12, 28)], fetch=F()), res)
     assert not any("前回分" in w for w in res.warnings), res.warnings
+
+
+def test_open_only_event_is_in_end_list_like_its_card():
+    """開場だけで開演が無いイベントも、カードの終演目安と同じ時刻で「終演・入港の目安」に載る。"""
+    from board import render as R
+    from board.models import Event
+
+    e = Event("横浜BUNTAI", "K-1 WORLD MAX 2026", date(2026, 12, 29), open="14:00")
+    assert R.est_end(e) == ("17:00", True)  # 開場+1時間を開演と見て、+2時間
+    r = Result("b", "横浜BUNTAI", "u"); r.events.append(e)
+    h = R.day_section([r], date(2026, 12, 29))
+    ends = h[h.index("終演・入港の目安"):h.index("<h3>客船</h3>")]
+    assert "17:00" in ends and "K-1 WORLD MAX 2026" in ends
+    # 時刻がまったく無いイベントは載せない(手入力パネルの対象)
+    r2 = Result("a", "横浜赤レンガ倉庫", "u"); r2.events.append(Event("横浜赤レンガ倉庫", "展覧会", date(2026, 12, 29)))
+    h2 = R.day_section([r2], date(2026, 12, 29))
+    assert "展覧会" not in h2[h2.index("終演・入港の目安"):h2.index("<h3>客船</h3>")]

@@ -149,7 +149,7 @@ def day_section(results, day) -> str:
     ends = []
     for e in evs:
         end, est = est_end(e)
-        if end and e.start:
+        if end:  # 開演が無くても、開場からの推定があればカードと同じく載せる
             ends.append((end, f"<li data-t=\"{end}\"><b>{end}</b>{'<small>推定</small>' if est else ''} {esc(e.venue)} — {esc(e.title)}</li>"))
     for s, _ in ships:
         if s.arrive_day == day and s.arrive_time:
